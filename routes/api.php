@@ -33,7 +33,7 @@ use Illuminate\Support\Facades\Route;
 
 Route::prefix('v1')->group(function () {
     // Health & Public Catalog
-    Route::get('/health', function () {
+    $healthHandler = function () {
         try {
             DB::connection()->getPdo();
             $dbOk = true;
@@ -47,7 +47,10 @@ Route::prefix('v1')->group(function () {
             'database' => $dbOk ? 'connected' : 'disconnected',
             'timestamp' => now()->toIso8601String(),
         ], $dbOk ? 200 : 503);
-    });
+    };
+
+    Route::get('/', $healthHandler);
+    Route::get('/health', $healthHandler);
 
     Route::get('/settings/public', [CatalogController::class, 'publicSettings']);
     Route::get('/catalog/categories', [CatalogController::class, 'categories']);
