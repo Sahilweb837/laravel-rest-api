@@ -20,7 +20,7 @@ return [
 
     'stateful' => explode(',', env('SANCTUM_STATEFUL_DOMAINS', sprintf(
         '%s%s',
-        'backend-crm-gamma.vercel.app,phplaravel-1264585-6836193.cloudwaysapps.com,localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
+        'backend-crm-d3trdssddsdsdsdso3.vercel.app,backend-crm-gamma.vercel.app,phplaravel-1264585-6836193.cloudwaysapps.com,localhost,localhost:3000,127.0.0.1,127.0.0.1:8000,::1',
         class_exists(Sanctum::class) ? Sanctum::currentApplicationUrlWithPort() : '',
     ))),
 
