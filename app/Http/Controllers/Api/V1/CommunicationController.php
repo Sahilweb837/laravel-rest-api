@@ -16,7 +16,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
-use Symfony\Component\HttpFoundation\StreamedResponse;
+use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 
 class CommunicationController extends Controller
 {
@@ -257,10 +257,12 @@ class CommunicationController extends Controller
         ], 201);
     }
 
-    public function serveFile(string $path): StreamedResponse|JsonResponse
+    public function serveFile(string $path): SymfonyResponse
     {
         $cleanPath = ltrim(str_replace(['..', '\\', "\0"], ['', '/', ''], $path), '/');
-        if ($cleanPath === '' || ! Storage::disk('public')->exists($cleanPath)) {
+        $disk = Storage::disk('public');
+
+        if ($cleanPath === '' || ! $disk->exists($cleanPath)) {
             return response()->json(['message' => 'File not found.'], 404);
         }
 
@@ -270,15 +272,50 @@ class CommunicationController extends Controller
             return response()->json(['message' => 'Forbidden file type.'], 403);
         }
 
-        $inlineSafe = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'mp4', 'webm'];
-        $headers = [
-            'X-Content-Type-Options' => 'nosniff',
-        ];
-        if (! in_array($ext, $inlineSafe, true)) {
-            $headers['Content-Disposition'] = 'attachment; filename="'.basename($cleanPath).'"';
+        $fullPath = $disk->path($cleanPath);
+        if (! is_file($fullPath) || ! is_readable($fullPath)) {
+            return response()->json(['message' => 'File is not readable.'], 404);
         }
 
-        return Storage::disk('public')->response($cleanPath, null, $headers);
+        $mimeMap = [
+            'pdf' => 'application/pdf',
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'mp4' => 'video/mp4',
+            'webm' => 'video/webm',
+            'txt' => 'text/plain; charset=UTF-8',
+            'csv' => 'text/csv; charset=UTF-8',
+            'zip' => 'application/zip',
+            'doc' => 'application/msword',
+            'docx' => 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+            'xls' => 'application/vnd.ms-excel',
+            'xlsx' => 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+        ];
+
+        $contentType = $mimeMap[$ext] ?? null;
+        if ($contentType === null && function_exists('mime_content_type')) {
+            try {
+                $detected = @mime_content_type($fullPath);
+                if (is_string($detected) && $detected !== '') {
+                    $contentType = $detected;
+                }
+            } catch (\Throwable) {
+                $contentType = null;
+            }
+        }
+
+        $inlineSafe = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'mp4', 'webm'];
+        $filename = basename($cleanPath);
+        $headers = [
+            'Content-Type' => $contentType ?: 'application/octet-stream',
+            'X-Content-Type-Options' => 'nosniff',
+            'Content-Disposition' => (in_array($ext, $inlineSafe, true) ? 'inline' : 'attachment').'; filename="'.$filename.'"',
+        ];
+
+        return response()->file($fullPath, $headers);
     }
 
     public function directoryUsers(Request $request): JsonResponse
