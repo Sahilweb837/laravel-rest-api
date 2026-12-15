@@ -282,10 +282,14 @@ class OfficeOperationsController extends Controller
 
         $user = User::query()->where('role', User::ROLE_EMPLOYEE)->findOrFail($id);
         $email = $user->email;
-        $user->tokens()->delete();
-        $user->forceDelete();
 
-        AuditLogger::log('employee.deleted', "Deleted employee {$email}", null, null, null, $request->user()->id, $request);
+        DB::transaction(function () use ($user): void {
+            $user->tokens()->delete();
+            $user->update(['status' => 'suspended']);
+            $user->delete();
+        });
+
+        AuditLogger::log('employee.deleted', "Deleted employee {$email}", $user, null, null, $request->user()->id, $request);
 
         return response()->json(['message' => 'Employee deleted successfully.']);
     }

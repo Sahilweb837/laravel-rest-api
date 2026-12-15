@@ -186,9 +186,17 @@ class EmployeeAccessController extends Controller
                 continue;
             }
 
-            $existing = User::query()->where('email', $email)->first();
+            $existing = User::withTrashed()->where('email', $email)->first();
             if ($existing) {
-                if (in_array($existing->role, [User::ROLE_EMPLOYEE, User::ROLE_INSTRUCTOR], true) && $existing->status !== $status) {
+                if ($existing->trashed()) {
+                    $existing->restore();
+                    $existing->update([
+                        'role' => in_array($existing->role, [User::ROLE_EMPLOYEE, User::ROLE_INSTRUCTOR], true) ? $existing->role : $role,
+                        'status' => $status,
+                        'email_verified_at' => now(),
+                    ]);
+                    $added++;
+                } elseif (in_array($existing->role, [User::ROLE_EMPLOYEE, User::ROLE_INSTRUCTOR], true) && $existing->status !== $status) {
                     $existing->update(['status' => $status]);
                     $activated++;
                 }
@@ -321,10 +329,14 @@ class EmployeeAccessController extends Controller
     {
         $user = User::query()->whereIn('role', [User::ROLE_EMPLOYEE, User::ROLE_INSTRUCTOR])->findOrFail($id);
         $email = $user->email;
-        $user->tokens()->delete();
-        $user->forceDelete();
 
-        AuditLogger::log('admin.employee_email_removed', "Removed employee access for {$email}", null, null, null, $request->user()->id, $request);
+        DB::transaction(function () use ($user): void {
+            $user->tokens()->delete();
+            $user->update(['status' => 'suspended']);
+            $user->delete();
+        });
+
+        AuditLogger::log('admin.employee_email_removed', "Removed employee access for {$email}", $user, null, null, $request->user()->id, $request);
 
         return response()->json(['message' => "Removed login access for {$email}."]);
     }
