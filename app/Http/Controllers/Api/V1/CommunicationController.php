@@ -259,16 +259,34 @@ class CommunicationController extends Controller
 
     public function serveFile(string $path): StreamedResponse|JsonResponse
     {
-        $cleanPath = ltrim(str_replace(['..', '\\'], ['', '/'], $path), '/');
-        if (! Storage::disk('public')->exists($cleanPath)) {
+        $cleanPath = ltrim(str_replace(['..', '\\', "\0"], ['', '/', ''], $path), '/');
+        if ($cleanPath === '' || ! Storage::disk('public')->exists($cleanPath)) {
             return response()->json(['message' => 'File not found.'], 404);
         }
 
-        return Storage::disk('public')->response($cleanPath);
+        $ext = strtolower(pathinfo($cleanPath, PATHINFO_EXTENSION));
+        $blockedExts = ['php', 'phtml', 'phar', 'html', 'htm', 'svg', 'js', 'mjs', 'exe', 'bat', 'cmd', 'sh'];
+        if (in_array($ext, $blockedExts, true)) {
+            return response()->json(['message' => 'Forbidden file type.'], 403);
+        }
+
+        $inlineSafe = ['jpg', 'jpeg', 'png', 'webp', 'gif', 'pdf', 'mp4', 'webm'];
+        $headers = [
+            'X-Content-Type-Options' => 'nosniff',
+        ];
+        if (! in_array($ext, $inlineSafe, true)) {
+            $headers['Content-Disposition'] = 'attachment; filename="'.basename($cleanPath).'"';
+        }
+
+        return Storage::disk('public')->response($cleanPath, null, $headers);
     }
 
     public function directoryUsers(Request $request): JsonResponse
     {
+        if (! $request->user()->hasRole([User::ROLE_SUPER_ADMIN, User::ROLE_ADMIN, User::ROLE_INSTRUCTOR, User::ROLE_EMPLOYEE])) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
+
         $query = User::query()
             ->where('status', 'active')
             ->select('id', 'name', 'email', 'role', 'avatar_url', 'headline');

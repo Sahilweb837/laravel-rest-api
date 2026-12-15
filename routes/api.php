@@ -4,6 +4,7 @@ use App\Http\Controllers\Api\V1\Admin\AssignmentController;
 use App\Http\Controllers\Api\V1\Admin\AttendanceController;
 use App\Http\Controllers\Api\V1\Admin\BatchController;
 use App\Http\Controllers\Api\V1\Admin\BillingController;
+use App\Http\Controllers\Api\V1\Admin\BiometricDeviceController;
 use App\Http\Controllers\Api\V1\Admin\CampaignController;
 use App\Http\Controllers\Api\V1\Admin\CategoryController;
 use App\Http\Controllers\Api\V1\Admin\CertificateController;
@@ -57,9 +58,10 @@ Route::prefix('v1')->group(function () {
     Route::get('/catalog/courses', [CatalogController::class, 'courses']);
     Route::get('/catalog/courses/{slug}', [CatalogController::class, 'courseDetail']);
     Route::get('/catalog/plans', [CatalogController::class, 'plans']);
-    Route::post('/catalog/inquire', [CatalogController::class, 'inquire']);
-    Route::get('/certificates/verify/{code}', [CatalogController::class, 'verifyCertificate']);
+    Route::post('/catalog/inquire', [CatalogController::class, 'inquire'])->middleware('throttle:15,1');
+    Route::get('/certificates/verify/{code}', [CatalogController::class, 'verifyCertificate'])->middleware('throttle:30,1');
     Route::get('/files/{path}', [CommunicationController::class, 'serveFile'])->where('path', '.*');
+    Route::post('/biometric/push', [BiometricDeviceController::class, 'pushWebhook'])->middleware('throttle:120,1');
 
     // Authentication
     Route::prefix('auth')->group(function () {
@@ -94,7 +96,7 @@ Route::prefix('v1')->group(function () {
         Route::get('/support-tickets/{id}', [CommunicationController::class, 'showTicket']);
         Route::post('/support-tickets/{id}/reply', [CommunicationController::class, 'replyTicket']);
 
-        Route::post('/uploads', [CommunicationController::class, 'uploadFile']);
+        Route::post('/uploads', [CommunicationController::class, 'uploadFile'])->middleware('throttle:30,1');
     });
 
     // Admin & Super Admin Portal APIs
@@ -320,6 +322,23 @@ Route::prefix('v1')->group(function () {
             Route::put('/settings', [OperationsController::class, 'updateSettings']);
 
             Route::get('/audit-logs', [OperationsController::class, 'auditLogs']);
+
+            // Biometric Device Configuration, User Mappings & Punch Logs
+            Route::prefix('biometric')->group(function () {
+                Route::get('/devices', [BiometricDeviceController::class, 'indexDevices']);
+                Route::post('/devices', [BiometricDeviceController::class, 'storeDevice']);
+                Route::put('/devices/{id}', [BiometricDeviceController::class, 'updateDevice']);
+                Route::post('/devices/{id}/regenerate-key', [BiometricDeviceController::class, 'regenerateKey']);
+                Route::post('/devices/{id}/test', [BiometricDeviceController::class, 'testDevice']);
+                Route::delete('/devices/{id}', [BiometricDeviceController::class, 'destroyDevice']);
+
+                Route::get('/mappings', [BiometricDeviceController::class, 'indexMappings']);
+                Route::post('/mappings', [BiometricDeviceController::class, 'storeMapping']);
+                Route::delete('/mappings/{id}', [BiometricDeviceController::class, 'destroyMapping']);
+
+                Route::get('/logs', [BiometricDeviceController::class, 'indexLogs']);
+                Route::post('/logs/simulate', [BiometricDeviceController::class, 'simulatePunch']);
+            });
 
             // Super Admin Master Control Center (/superadmin)
             Route::prefix('superadmin')

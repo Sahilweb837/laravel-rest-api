@@ -16,6 +16,7 @@ use App\Services\FirebaseTokenVerifier;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Str;
 use Illuminate\Validation\Rules\Password;
 
 class AuthController extends Controller
@@ -87,18 +88,9 @@ class AuthController extends Controller
             }
         }
 
-        if (! $user) {
+        if (! $user || ! Hash::check($request->string('password'), $user->password)) {
             return response()->json([
-                'message' => 'Incorrect email or password.',
-            ], 401);
-        }
-
-        if (! Hash::check($request->string('password'), $user->password)) {
-            return response()->json([
-                'message' => 'Incorrect password.',
-                'errors' => [
-                    'password' => ['Incorrect password.'],
-                ],
+                'message' => 'Invalid email or password.',
             ], 401);
         }
 
@@ -109,8 +101,8 @@ class AuthController extends Controller
         }
 
         $user->update(['last_active_at' => now()]);
-        $tokenName = $request->input('device_name', 'focotech-client');
-        $token = $user->createToken($tokenName)->plainTextToken;
+        $tokenName = Str::limit(trim((string) $request->input('device_name', 'focotech-client')), 64, '');
+        $token = $user->createToken($tokenName ?: 'focotech-client')->plainTextToken;
 
         AuditLogger::log('auth.login', "User logged in ({$user->role})", $user, null, null, $user->id, $request);
 
@@ -236,7 +228,7 @@ class AuthController extends Controller
             'phone' => ['nullable', 'string', 'max:32'],
             'headline' => ['nullable', 'string', 'max:160'],
             'bio' => ['nullable', 'string', 'max:1000'],
-            'avatar_url' => ['nullable', 'string', 'max:255'],
+            'avatar_url' => ['nullable', 'url:http,https', 'max:255'],
         ]);
 
         $user->update($validated);

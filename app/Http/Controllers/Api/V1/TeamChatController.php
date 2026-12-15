@@ -395,13 +395,17 @@ class TeamChatController extends Controller
         return response()->json(['message' => 'Marked as read.']);
     }
 
-    public function thread(int $messageId): JsonResponse
+    public function thread(Request $request, int $messageId): JsonResponse
     {
         InstituteAndChatSchemaService::ensureTables();
 
         $parent = TeamMessage::query()
-            ->with('user:id,name,email,role,headline')
+            ->with(['user:id,name,email,role,headline', 'channel'])
             ->findOrFail($messageId);
+
+        if (! $parent->channel || ! $this->canAccessChannel($request->user(), $parent->channel)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
 
         $replies = TeamMessage::query()
             ->where('parent_id', $parent->id)
@@ -434,8 +438,15 @@ class TeamChatController extends Controller
         $validated = $request->validate([
             'body' => ['nullable', 'string', 'max:5000'],
             'parent_id' => ['nullable', 'integer', 'exists:team_messages,id'],
-            'file' => ['nullable', 'file', 'max:10240'],
+            'file' => ['nullable', 'file', 'max:10240', 'mimes:jpg,jpeg,png,webp,gif,pdf,doc,docx,ppt,pptx,xls,xlsx,txt,csv,zip,mp4,webm'],
         ]);
+
+        if (! empty($validated['parent_id'])) {
+            $parentMsg = TeamMessage::query()->find($validated['parent_id']);
+            if (! $parentMsg || (int) $parentMsg->channel_id !== (int) $channel->id) {
+                return response()->json(['message' => 'Invalid thread parent for this channel.'], 422);
+            }
+        }
 
         $bodyText = trim((string) ($validated['body'] ?? ''));
         if ($bodyText === '' && ! $request->hasFile('file')) {
@@ -478,8 +489,12 @@ class TeamChatController extends Controller
     public function updateMessage(Request $request, int $messageId): JsonResponse
     {
         InstituteAndChatSchemaService::ensureTables();
-        $message = TeamMessage::query()->findOrFail($messageId);
+        $message = TeamMessage::query()->with('channel')->findOrFail($messageId);
         $user = $request->user();
+
+        if (! $message->channel || ! $this->canAccessChannel($user, $message->channel)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
 
         if ((int) $message->user_id !== (int) $user->id && ! $user->isAdminLevel()) {
             return response()->json(['message' => 'You can only edit your own messages.'], 403);
@@ -504,7 +519,10 @@ class TeamChatController extends Controller
     public function toggleReaction(Request $request, int $messageId): JsonResponse
     {
         InstituteAndChatSchemaService::ensureTables();
-        $message = TeamMessage::query()->findOrFail($messageId);
+        $message = TeamMessage::query()->with('channel')->findOrFail($messageId);
+        if (! $message->channel || ! $this->canAccessChannel($request->user(), $message->channel)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
 
         $validated = $request->validate([
             'emoji' => ['required', 'string', 'max:24'],
@@ -532,10 +550,13 @@ class TeamChatController extends Controller
         return response()->json(['data' => $message->fresh('user:id,name,email,role,headline')->loadCount('replies')]);
     }
 
-    public function togglePin(int $messageId): JsonResponse
+    public function togglePin(Request $request, int $messageId): JsonResponse
     {
         InstituteAndChatSchemaService::ensureTables();
-        $message = TeamMessage::query()->findOrFail($messageId);
+        $message = TeamMessage::query()->with('channel')->findOrFail($messageId);
+        if (! $message->channel || ! $this->canAccessChannel($request->user(), $message->channel)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
         $message->update(['is_pinned' => ! $message->is_pinned]);
 
         return response()->json([
@@ -547,8 +568,12 @@ class TeamChatController extends Controller
     public function destroyMessage(Request $request, int $messageId): JsonResponse
     {
         InstituteAndChatSchemaService::ensureTables();
-        $message = TeamMessage::query()->findOrFail($messageId);
+        $message = TeamMessage::query()->with('channel')->findOrFail($messageId);
         $user = $request->user();
+
+        if (! $message->channel || ! $this->canAccessChannel($user, $message->channel)) {
+            return response()->json(['message' => 'Forbidden.'], 403);
+        }
 
         if ((int) $message->user_id !== (int) $user->id && ! $user->isAdminLevel()) {
             return response()->json(['message' => 'You can only delete your own messages.'], 403);
